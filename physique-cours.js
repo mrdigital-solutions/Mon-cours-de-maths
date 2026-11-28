@@ -463,7 +463,7 @@ Une batterie de tension à vide $E = 12{,}0\text{ V}$ et résistance interne $r 
 3. Puissance perdue en chaleur dans la batterie : $P_J = r \times I^2 = 0{,}50 \times 4{,}0^2 = 8{,}0\text{ W}$.
 4. Rendement : $\eta = \dfrac{P_{\text{utile}}}{E \times I} = \dfrac{40}{48} \approx 0{,}83$ (soit $83\,\%$).
 ## Les pièges à éviter
-- Mélanger watts/heures et joules : pour des joules, $\Delta t$ doit être en **secondes** (pas en minutes ni en heures).
+- Mélanger wattheures et joules : pour des joules, $\Delta t$ doit être en **secondes** (pas en minutes ni en heures).
 - Écrire $P_J = R \times I$ en oubliant le carré sur $I^2$.
 - Confondre la lettre $E$ pour l'énergie (en joules) et la lettre $E$ pour la force électromotrice d'une pile (en volts).
 ## À retenir

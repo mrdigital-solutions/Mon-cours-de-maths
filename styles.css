@@ -334,3 +334,22 @@ footer { color: var(--muted); font-size: 0.88rem; text-align: center; }
   .panneau .tete { background: #ffffff !important; border-bottom: 2px solid #000000; }
   details { break-inside: avoid; }
 }
+
+.avis-ancienne {
+  border: 1px solid var(--line); border-left: 4px solid #d98a00; border-radius: 10px;
+  padding: 10px 12px; margin: 0 0 12px; font-size: 0.92rem;
+}
+
+/* Téléphone : liste des chapitres compacte, pour en voir un maximum sans défiler. */
+@media (max-width: 600px) {
+  .feuille { padding: 14px 12px; }
+  .matieres { margin-bottom: 12px; gap: 5px; padding: 4px; }
+  .matiere-btn { padding: 8px 6px; font-size: 0.9rem; }
+  .feuille h2 { font-size: 1.02rem; }
+  .entete-chapitres { margin-bottom: 8px; }
+  #compteur-revises { font-size: 0.76rem; padding: 2px 9px; }
+  .chapitres { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .chap { font-size: 0.82rem; line-height: 1.25; padding: 7px 9px; min-height: 40px; border-radius: 9px; overflow-wrap: break-word; }
+  .chap:hover { transform: none; }
+  .chap.perso { grid-column: 1 / -1; text-align: center; }
+}

@@ -29,6 +29,8 @@ const poly = (termes) => {
 };
 const tri = (a, b, c) => poly([[a, 'x^2'], [b, 'x'], [c, '']]);
 const lin = (a, b, v = 'x') => poly([[a, v], [b, '']]);
+/* « + 5 », « - 3 », ou rien si le terme est nul */
+const plus = (n, suite = '') => (n === 0 ? '' : (n < 0 ? ' - ' : ' + ') + Math.abs(n) + suite);
 /* (x - a)^2 */
 const carre = (v, a) => (a === 0 ? v + '^2' : '(' + v + (a < 0 ? ' + ' : ' - ') + Math.abs(a) + ')^2');
 const expo = (n) => (n === 0 ? '1' : n === 1 ? 'e' : 'e^{' + n + '}');
@@ -146,7 +148,7 @@ $$S = ${ext ? T`\,]-\infty\,; ${x1}[\, \cup \,]${x2}\,; +\infty[` : T`\,]${x1}\,
 2. Quel est le minimum de $f$ ? Pour quelle valeur de $x$ est-il atteint ?
 3. Résous l'équation $f(x) = 0$.`,
     indice: T`Utilise $x^2 + 2px = (x + p)^2 - p^2$, avec ici $2p = ${2 * p}$.`,
-    correction: T`1. $${poly([[1, 'x^2'], [2 * p, 'x']])} = ${carre('x', -p)} - ${p * p}$. Donc $f(x) = ${carre('x', -p)} - ${p * p} ${c < 0 ? '-' : '+'} ${Math.abs(c)} = ${carre('x', -p)} ${k < 0 ? '-' : '+'} ${Math.abs(k)}$.
+    correction: T`1. $${poly([[1, 'x^2'], [2 * p, 'x']])} = ${carre('x', -p)} - ${p * p}$. Donc $f(x) = ${carre('x', -p)} - ${p * p}${plus(c)} = ${carre('x', -p)} ${k < 0 ? '-' : '+'} ${Math.abs(k)}$.
 2. Un carré est toujours positif ou nul, donc $f(x) \geq ${k}$. Le minimum de $f$ vaut $${k}$, atteint quand $${carre('x', -p)} = 0$, c'est-à-dire pour $x = ${-p}$.
 3. ${sol}`
   };
@@ -175,9 +177,9 @@ $$f'(x) = ${poly([[3 * a, 'x^2'], [2 * b, 'x'], [c, '']])}$$`
     enonce: T`Soit $f(x) = ${tri(a, b, c)}$. Détermine l'équation de la tangente à la courbe de $f$ au point d'abscisse $${x0}$.`,
     indice: T`Formule : $y = f'(a)(x - a) + f(a)$, avec ici $a = ${x0}$. Il faut donc calculer $f(${x0})$ et $f'(${x0})$.`,
     correction: T`1. Dérivée : $f'(x) = ${lin(2 * a, b)}$.
-2. Pente de la tangente : $f'(${x0}) = ${2 * a} \times ${par(x0)} ${b < 0 ? '-' : '+'} ${Math.abs(b)} = ${m}$.
-3. Ordonnée du point : $f(${x0}) = ${a} \times ${par(x0)}^2 ${b < 0 ? '-' : '+'} ${Math.abs(b)} \times ${par(x0)} ${c < 0 ? '-' : '+'} ${Math.abs(c)} = ${f0}$.
-4. Formule : $y = f'(${x0})(x - ${par(x0)}) + f(${x0}) = ${m}(x ${x0 < 0 ? '+' : '-'} ${Math.abs(x0)}) ${f0 < 0 ? '-' : '+'} ${Math.abs(f0)}$.
+2. Pente de la tangente : $f'(${x0}) = ${2 * a} \times ${par(x0)}${plus(b)} = ${m}$.
+3. Ordonnée du point : $f(${x0}) = ${a} \times ${par(x0)}^2${b === 0 ? '' : plus(b, T` \times ${par(x0)}`)}${plus(c)} = ${f0}$.
+4. Formule : $y = f'(${x0})(x - ${par(x0)}) + f(${x0}) = ${m}(x ${x0 < 0 ? '+' : '-'} ${Math.abs(x0)})${plus(f0)}$.
 5. On développe :
 $$y = ${lin(m, p)}$$`
   };
@@ -230,7 +232,7 @@ E.variations = [
 - $f$ est croissante sur $]-\infty\,; ${-k}]$ ;
 - $f$ est décroissante sur $[${-k}\,; ${k}]$ ;
 - $f$ est croissante sur $[${k}\,; +\infty[$.
-Valeurs : $f(${-k}) = ${par(-k)}^3 - ${3 * k * k} \times ${par(-k)} ${c < 0 ? '-' : '+'} ${Math.abs(c)} = ${M}$ (maximum local) et $f(${k}) = ${k}^3 - ${3 * k * k} \times ${k} ${c < 0 ? '-' : '+'} ${Math.abs(c)} = ${m}$ (minimum local).`
+Valeurs : $f(${-k}) = ${par(-k)}^3 - ${3 * k * k} \times ${par(-k)}${plus(c)} = ${M}$ (maximum local) et $f(${k}) = ${k}^3 - ${3 * k * k} \times ${k}${plus(c)} = ${m}$ (minimum local).`
   };
 },
 () => {
@@ -430,7 +432,7 @@ Montre que c'est un cercle, et donne son centre et son rayon.`,
     indice: T`Complète les carrés : $x^2 ${a > 0 ? '-' : '+'} ${Math.abs(2 * a)}x = ${carre('x', a)} - ${a * a}$, et fais de même avec $y$.`,
     correction: T`1. On complète le carré en $x$ : $${poly([[1, 'x^2'], [-2 * a, 'x']])} = ${carre('x', a)} - ${a * a}$.
 2. On complète le carré en $y$ : $${poly([[1, 'y^2'], [-2 * b, 'y']])} = ${carre('y', b)} - ${b * b}$.
-3. L'équation devient $${carre('x', a)} - ${a * a} + ${carre('y', b)} - ${b * b} ${c < 0 ? '-' : '+'} ${Math.abs(c)} = 0$, c'est-à-dire :
+3. L'équation devient $${carre('x', a)} - ${a * a} + ${carre('y', b)} - ${b * b}${plus(c)} = 0$, c'est-à-dire :
 $$${carre('x', a)} + ${carre('y', b)} = ${r * r}$$
 4. On reconnaît l'équation du cercle de centre $\Omega(${a}\,; ${b})$ et de rayon $\sqrt{${r * r}} = ${r}$.`
   };

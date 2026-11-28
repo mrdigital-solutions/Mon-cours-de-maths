@@ -45,10 +45,10 @@ Alors $C = \dfrac{n}{V} = \dfrac{${dec(mult, 2)}}{${dec(VL, 3)}} = ${dec(C, 2)}\
   };
 },
 () => {
-  const F = pick([2, 4, 5, 10]);
+  /* [facteur de dilution, fiole jaugée en mL] : le prélèvement tombe toujours sur une pipette jaugée courante (5, 10, 20, 25 ou 50 mL). */
+  const [F, Vfille] = pick([[2, 50], [2, 100], [4, 100], [4, 200], [5, 50], [5, 100], [5, 250], [10, 50], [10, 100], [10, 200], [10, 250]]);
   const Cfille = pick([0.02, 0.05, 0.1, 0.2]);
   const Cmere = Cfille * F;
-  const Vfille = pick([100, 200, 250]);
   const Vmere = Vfille / F;
   return {
     titre: 'Préparation d\'une solution par dilution',
@@ -268,7 +268,7 @@ E['pc-lewis-polarite'] = [
   const cas = pick([
     { nom: 'le sulfure d\'hydrogène', f: '\\text{H}_2\\text{S}', geom: 'coudée', chi: '\\chi(\\text{S})=2{,}6 ;\\; \\chi(\\text{H})=2{,}2', polaire: true, explication: 'les liaisons $\\text{S}-\\text{H}$ sont polarisées ($\\Delta\\chi = 0{,}4$) et la géométrie coudée fait que $G^+$ et $G^-$ ne sont pas confondus' },
     { nom: 'le tétrachlorométhane', f: '\\text{CCl}_4', geom: 'tétraédrique symétrique', chi: '\\chi(\\text{Cl})=3{,}2 ;\\; \\chi(\\text{C})=2{,}6', polaire: false, explication: 'les 4 liaisons $\\text{C}-\\text{Cl}$ sont polarisées ($\\Delta\\chi = 0{,}6$), mais par symétrie tétraédrique les barycentres $G^+$ et $G^-$ coïncident au centre sur le carbone' },
-    { nom: 'le trichlorure d\'azote', f: '\\text{NCl}_3', geom: 'pyramidale', chi: '\\chi(\\text{N})=3{,}0 ;\\; \\chi(\\text{Cl})=3{,}2', polaire: false, explication: 'la différence d\'électronégativité vaut $\\Delta\\chi = 0{,}2 < 0{,}4$, donc les liaisons ne sont pratiquement pas polarisées' }
+    { nom: 'le dioxyde de carbone', f: '\\text{CO}_2', geom: 'linéaire', chi: '\\chi(\\text{O})=3{,}4 ;\\; \\chi(\\text{C})=2{,}6', polaire: false, explication: 'les 2 liaisons $\\text{C}=\\text{O}$ sont polarisées ($\\Delta\\chi = 0{,}8$), mais la molécule est linéaire et symétrique : les barycentres $G^+$ et $G^-$ coïncident sur le carbone' }
   ]);
   return {
     titre: 'Polarité d\'une molécule',
@@ -282,16 +282,16 @@ Conclusion : la molécule $${cas.f}$ est donc **${cas.polaire ? 'polaire' : 'apo
 },
 () => {
   const solv = pick([
-    { nom: 'cyclohexane', d: 0.78, haut: 'la phase organique (cyclohexane)', bas: 'la phase aqueuse' },
-    { nom: 'dichlorométhane', d: 1.33, haut: 'la phase aqueuse', bas: 'la phase organique (dichlorométhane)' }
+    { nom: 'cyclohexane', type: 'apolaire', d: 0.78, haut: 'la phase organique (cyclohexane)', bas: 'la phase aqueuse' },
+    { nom: 'dichlorométhane', type: 'peu polaire', d: 1.33, haut: 'la phase aqueuse', bas: 'la phase organique (dichlorométhane)' }
   ]);
   return {
     titre: 'Extraction liquide-liquide',
-    enonce: T`On souhaite extraire du diiode ($\text{I}_2$, molécule apolaire) dissous dans de l'eau à l'aide du **${solv.nom}** (solvant apolaire, non miscible à l'eau, de densité $d = ${dec(solv.d, 2)}$).
+    enonce: T`On souhaite extraire du diiode ($\text{I}_2$, molécule apolaire) dissous dans de l'eau à l'aide du **${solv.nom}** (solvant ${solv.type}, non miscible à l'eau, de densité $d = ${dec(solv.d, 2)}$).
 1. Pourquoi le ${solv.nom} permet-il d'extraire efficacement le diiode de l'eau ?
 2. Après agitation et décantation dans une ampoule à décanter, quelle phase se trouve en haut et laquelle se trouve en bas ?`,
-    indice: T`« Qui se ressemble s'assemble » : le diiode apolaire préfère le solvant apolaire. Le liquide le moins dense flotte au-dessus de l'eau ($d_{\text{eau}} = 1{,}00$).`,
-    correction: T`1. Le diiode $\text{I}_2$ est **apolaire** : il est donc beaucoup plus soluble dans le ${solv.nom} (apolaire) que dans l'eau (polaire), et les deux solvants ne sont pas miscibles.
+    indice: T`« Qui se ressemble s'assemble » : le diiode apolaire préfère un solvant apolaire ou peu polaire à l'eau, très polaire. Le liquide le moins dense flotte au-dessus de l'eau ($d_{\text{eau}} = 1{,}00$).`,
+    correction: T`1. Le diiode $\text{I}_2$ est **apolaire** : il est donc beaucoup plus soluble dans le ${solv.nom} (${solv.type}) que dans l'eau (très polaire), et les deux solvants ne sont pas miscibles.
 2. Comme $d = ${dec(solv.d, 2)} ${solv.d < 1 ? '< 1{,}00' : '> 1{,}00'}$ :
 - Phase du **haut** : ${solv.haut}.
 - Phase du **bas** : ${solv.bas}.`
@@ -305,7 +305,7 @@ E['pc-chimie-organique'] = [
     { f: '\\text{CH}_3-\\text{CH}_2-\\text{CH}(\\text{OH})-\\text{CH}_3', fam: 'alcool', groupe: 'hydroxyle ($-\\text{OH}$)', nom: 'butan-2-ol' },
     { f: '\\text{CH}_3-\\text{CH}_2-\\text{CHO}', fam: 'aldéhyde', groupe: 'carbonyle en bout de chaîne ($-\\text{CH}=\\text{O}$)', nom: 'propanal' },
     { f: '\\text{CH}_3-\\text{CO}-\\text{CH}_2-\\text{CH}_3', fam: 'cétone', groupe: 'carbonyle entre deux carbones ($-\\text{CO}-$)', nom: 'butanone (ou butan-2-one)' },
-    { f: '\\text{CH}_3-\\text{CH}_2-\\text{COOH}', fam: 'acide carboxylique', groupe: 'carboxyle ($-\\text{COOH}$)', nom: 'acide propanoïque' }
+    { f: '\\text{CH}_3-\\text{CH}_2-\\text{COOH}', fam: 'acide carboxylique', pluriel: 'acides carboxyliques', groupe: 'carboxyle ($-\\text{COOH}$)', nom: 'acide propanoïque' }
   ]);
   return {
     titre: 'Famille fonctionnelle et nomenclature',
@@ -314,7 +314,7 @@ $$${cas.f}$$
 1. Entoure/nomme le groupe caractéristique et indique la famille fonctionnelle correspondante.
 2. Donne le nom officiel (UICPA) de cette molécule.`,
     indice: T`Compte les atomes de carbone de la chaîne principale en donnant le plus petit indice possible au carbone portant le groupe fonctionnel.`,
-    correction: T`1. On reconnaît le groupe **${cas.groupe}** : la molécule appartient à la famille des **${cas.fam}s**.
+    correction: T`1. On reconnaît le groupe **${cas.groupe}** : la molécule appartient à la famille des **${cas.pluriel || cas.fam + 's'}**.
 2. Son nom systématique est : **${cas.nom}**.`
   };
 },
@@ -375,7 +375,7 @@ E['pc-combustion'] = [
 2. Si l'on brûle $n = ${nComb}\text{ mol}$ de ${nom}, quelle quantité de matière et quelle masse de $\text{CO}_2$ ($M = 44\text{ g}\cdot\text{mol}^{-1}$) sont rejetées ?`,
     indice: T`Équilibre toujours dans l'ordre : $\text{C} \rightarrow \text{H} \rightarrow \text{O}$ (multiplie toute l'équation par $2$ si tu obtiens un demi-entier devant $\text{O}_2$).`,
     correction: T`1. Avec $${n}$ carbones et $${h}$ hydrogènes, l'équation entière est :
-$$${cComb === 1 ? '' : cComb + '\\,'}\\text{C}_${n}\\text{H}_{${h}} + ${cO2}\\,\\text{O}_2 \\longrightarrow ${cCO2}\\,\\text{CO}_2 + ${cH2O}\\,\\text{H}_2\\text{O}$$
+$$${cComb === 1 ? '' : cComb + '\\,'}\text{C}_${n}\text{H}_{${h}} + ${cO2}\,\text{O}_2 \longrightarrow ${cCO2}\,\text{CO}_2 + ${cH2O}\,\text{H}_2\text{O}$$
 2. Chaque mole d'alcane forme $${n}$ moles de $\text{CO}_2$ :
 - $n(\text{CO}_2) = ${nComb} \times ${n} = ${nCO2}\text{ mol}$.
 - $m(\text{CO}_2) = ${nCO2} \times 44 = ${mCO2}\text{ g}$.`
@@ -560,22 +560,24 @@ $$\sum F = m \times \dfrac{\Delta v}{\Delta t} = ${dec(m, 1)} \times \dfrac{${de
 },
 () => {
   const m = pick([0.5, 1.0, 1.5]);
-  const vx = 4.0, vy1 = 2.0, vy2 = -1.0;
-  const dt = pick([0.2, 0.3, 0.5]);
+  const vy1 = 2.0, g = 9.81;
+  const dt = pick([0.2, 0.3, 0.4]);
+  const vy2 = Math.round((vy1 - g * dt) * 100) / 100;
   const dvy = vy2 - vy1;
   const F = (m * Math.abs(dvy)) / dt;
   return {
     titre: 'Variation de vitesse en chute parabolique',
-    enonce: T`Un ballon de masse $m = ${dec(m, 1)}\text{ kg}$ effectue un lancer dans un repère $(Ox$ horizontal, $Oy$ vertical vers le haut$)$.
+    enonce: T`Un ballon de masse $m = ${dec(m, 1)}\text{ kg}$ est lancé en l'air (frottements de l'air négligés). On étudie son mouvement dans un repère $(Ox$ horizontal, $Oy$ vertical vers le haut$)$.
 À l'instant $t_1$, les coordonnées de sa vitesse sont $\vec{v}_1(4{,}0\,;\,2{,}0)\text{ m}\cdot\text{s}^{-1}$.
-À l'instant $t_2 = t_1 + ${dec(dt, 1)}\text{ s}$, sa vitesse vaut $\vec{v}_2(4{,}0\,;\,-1{,}0)\text{ m}\cdot\text{s}^{-1}$.
+À l'instant $t_2 = t_1 + ${dec(dt, 1)}\text{ s}$, sa vitesse vaut $\vec{v}_2(4{,}0\,;\,${dec(vy2, 2)})\text{ m}\cdot\text{s}^{-1}$.
 1. Calcule les coordonnées de $\Delta\vec{v} = \vec{v}_2 - \vec{v}_1$, puis sa norme $\|\Delta\vec{v}\|$.
 2. Calcule la norme et la direction de la résultante des forces $\sum\vec{F}$ sur le ballon.`,
     indice: T`Soustrais coordonnée par coordonnée : $\Delta v_x = v_{2x} - v_{1x}$ et $\Delta v_y = v_{2y} - v_{1y}$.`,
-    correction: T`1. $\Delta v_x = 4{,}0 - 4{,}0 = 0\text{ m}\cdot\text{s}^{-1}$ et $\Delta v_y = -1{,}0 - 2{,}0 = -3{,}0\text{ m}\cdot\text{s}^{-1}$.
-Donc $\Delta\vec{v}(0\,;\,-3{,}0)$ est vertical dirigé **vers le bas**, de norme $3{,}0\text{ m}\cdot\text{s}^{-1}$.
+    correction: T`1. $\Delta v_x = 4{,}0 - 4{,}0 = 0\text{ m}\cdot\text{s}^{-1}$ et $\Delta v_y = ${dec(vy2, 2)} - 2{,}0 = ${dec(dvy, 2)}\text{ m}\cdot\text{s}^{-1}$.
+Donc $\Delta\vec{v}(0\,;\,${dec(dvy, 2)})$ est vertical dirigé **vers le bas**, de norme $${dec(-dvy, 2)}\text{ m}\cdot\text{s}^{-1}$.
 2. $\sum\vec{F} = m\dfrac{\Delta\vec{v}}{\Delta t}$ est vertical vers le bas, de norme :
-$$F = ${dec(m, 1)} \times \dfrac{3{,}0}{${dec(dt, 1)}} = ${dec(F, 2)}\text{ N}$$`
+$$F = ${dec(m, 1)} \times \dfrac{${dec(-dvy, 2)}}{${dec(dt, 1)}} \approx ${dec(F, 2)}\text{ N}$$
+On retrouve la valeur du poids $P = m g$ : sans frottements, c'est la seule force exercée sur le ballon.`
   };
 }];
 

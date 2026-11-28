@@ -176,7 +176,8 @@
 
 <script>
 window.MathJax = {
-  tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] },
+  /* Sans « autoload » ni « require » : un texte ne peut pas charger d'extension (\href et ses liens javascript:). */
+  tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']], packages: { '[-]': ['autoload', 'require'] } },
   svg: { fontCache: 'global' },
   startup: { typeset: false, ready() { MathJax.startup.defaultReady(); MathJax.startup.promise.then(() => window.dispatchEvent(new Event('maths-pretes'))); } }
 };
@@ -406,6 +407,7 @@ window.MathJax = {
   const CLE_PARAMS = 'parametres-ia';
   const CLE_HIST = 'ia-historique';
   const memoire = {};
+  const nonSauves = new Set(); /* cles dont la derniere ecriture a echoue : gardees en memoire jusqu'a la fermeture */
   const base = () => new Promise((ok, ko) => {
     const r = indexedDB.open('mon-cours-de-maths', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('fichiers');
@@ -418,10 +420,11 @@ window.MathJax = {
       t.oncomplete = () => ok(q.result); t.onerror = () => ko(t.error);
     });
   };
-  const lireBrut = async (k) => { try { return await acces('readonly', (s) => s.get(k)); } catch (e) { return memoire[k]; } };
+  const lireBrut = async (k) => { if (nonSauves.has(k)) return memoire[k]; try { return await acces('readonly', (s) => s.get(k)); } catch (e) { return memoire[k]; } };
   const ecrireBrut = async (k, v) => {
     if (v === undefined) delete memoire[k]; else memoire[k] = v;
-    try { await acces('readwrite', (s) => (v === undefined ? s.delete(k) : s.put(v, k))); } catch (e) {}
+    try { await acces('readwrite', (s) => (v === undefined ? s.delete(k) : s.put(v, k))); nonSauves.delete(k); return true; }
+    catch (e) { nonSauves.add(k); return false; }
   };
   const lireFeuilles = async (m = matiere) => {
     const v = await lireBrut(cleFeuilles(m));
@@ -440,15 +443,13 @@ window.MathJax = {
     return Array.isArray(v) ? v : [];
   }
   async function sauverHistorique(liste) {
-    await ecrireBrut(CLE_HIST, liste);
-    try { localStorage.setItem('maths-ia-historique', JSON.stringify(liste)); } catch (e) {}
+    const ok = await ecrireBrut(CLE_HIST, liste);
+    try { localStorage.setItem('maths-ia-historique', JSON.stringify(liste)); return true; } catch (e) { return ok; }
   }
   async function ajouterHistorique(entree) {
     const liste = await lireHistorique();
-    if (liste.some((x) => x.texte === entree.texte && x.type === entree.type && x.matiere === entree.matiere)) return liste;
-    const maj = [entree, ...liste];
-    await sauverHistorique(maj);
-    return maj;
+    if (liste.some((x) => x.texte === entree.texte && x.type === entree.type && x.matiere === entree.matiere)) return true;
+    return sauverHistorique([entree, ...liste]);
   }
   async function migrerCacheVersHistorique() {
     const hist = await lireHistorique();
@@ -707,7 +708,7 @@ window.MathJax = {
   }
   async function texteDuFichier(f, tenterOcr) {
     if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
-      const doc = await (await pdfjs()).getDocument({ data: await f.arrayBuffer() }).promise;
+      const doc = await (await pdfjs()).getDocument({ data: await f.arrayBuffer(), isEvalSupported: false }).promise;
       let t = '';
       for (let n = 1; n <= Math.min(doc.numPages, 40); n++) {
         t += (await (await doc.getPage(n)).getTextContent()).items.map((it) => it.str).join(' ') + '\n';
@@ -740,7 +741,7 @@ window.MathJax = {
       }
     }
     const feuilles = (await lireFeuilles(cibleMatiere)).concat(nouvelles);
-    await garderFeuilles(feuilles, cibleMatiere);
+    const sauvees = await garderFeuilles(feuilles, cibleMatiere);
     const nomMat = cibleMatiere === 'pc' ? 'Physique-Chimie' : 'Maths';
     const combien = nouvelles.length > 1 ? nouvelles.length + ' feuilles ajoutées' : 'Feuille ajoutée';
     const total = ' (' + feuilles.length + ' au total dans « Mon cours » · ' + nomMat + ').';
@@ -756,6 +757,7 @@ window.MathJax = {
       if (!cle()) ecrire(cleChapMonCours(cibleMatiere) + '-auto:' + empreinteFeuilles(feuilles), '1');
       dire(combien + total + ' Choisis le chapitre de tes feuilles ci-dessous (ou active le Mode IA dans ⚙️ Paramètres).');
     }
+    if (!sauvees) dire($('message-cours').textContent + ' ⚠️ Impossible de les enregistrer sur cet appareil (stockage plein ou bloqué) : elles seront perdues à la fermeture.');
     genre = 'simple';
     ecrire('maths-genre', genre);
     afficher();
@@ -1248,6 +1250,13 @@ window.MathJax = {
         if (!window.confirm('Supprimer « ' + (item.sujet || 'cette fiche') + ' » de l\'historique ?')) return;
         const reste = (await lireHistorique()).filter((x) => x.id !== item.id);
         await sauverHistorique(reste);
+        const matItem = item.matiere === 'pc' ? 'pc' : 'maths';
+        const cache = await lireCache(matItem);
+        if (cache && cache.reponses && cache.reponses[item.type] && cache.reponses[item.type].texte === item.texte) {
+          const reponses = { ...cache.reponses };
+          delete reponses[item.type];
+          await garderCache({ ...cache, reponses }, matItem);
+        }
         majHistorique();
       };
       btns.append(bOuvrir, bPdf, bSup);
@@ -1525,17 +1534,19 @@ window.MathJax = {
       nouveauCache.reponses[type] = { texte: corpsFinal, cout, coupe };
       await garderCache(nouveauCache, mat);
 
-      await ajouterHistorique({
+      const enregistre = await ajouterHistorique({
         id: 'h-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
         date: maintenant,
         matiere: mat,
         type,
         sujet: sujetCourant || (mat === 'pc' ? 'Mon cours (Physique-Chimie)' : 'Mon cours (Maths)'),
         feuillesNoms: feuilles.map((f) => f.name),
+        empreinte: emp,
         texte: corpsFinal,
         cout,
         coupe
       });
+      if (!enregistre) etat.textContent = '⚠️ Cette fiche n\'a pas pu être enregistrée sur cet appareil : télécharge-la en PDF pour la garder.';
       await majHistorique();
 
       documentActuel = { titre: $('titre-panneau').textContent, type, texte: corpsFinal, matiere: mat, date: maintenant };
@@ -1589,6 +1600,22 @@ window.MathJax = {
 
     panneau.className = 'panneau ' + monGenre;
 
+    const afficherAncienne = (h) => {
+      afficherReponseIA(genre, h.texte, h.sujet, h.cout, h.coupe, h.date, peutRegen, mat);
+      const memesFeuilles = h.empreinte ? h.empreinte === emp : (h.feuillesNoms || []).join('|') === feuilles.map((f) => f.name).join('|');
+      if (!feuilles.length || memesFeuilles) return;
+      const avis = document.createElement('p');
+      avis.className = 'avis-ancienne';
+      avis.textContent = '⚠️ Cette fiche a été créée avec d\'autres feuilles que celles déposées maintenant. ';
+      if (peutRegen) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'discret petit'; b.textContent = 'Générer sur mes feuilles actuelles';
+        b.onclick = () => lancerIA(h.type || 'simple');
+        avis.append(b);
+      }
+      sortie.prepend(avis);
+    };
+
     if (niveau && peutRegen) {
       lancerIA('exo', niveau);
       return;
@@ -1601,7 +1628,7 @@ window.MathJax = {
 
     if (!(feuilles.length && !cle())) {
       if (histMatch) {
-        afficherReponseIA(monGenre, histMatch.texte, histMatch.sujet, histMatch.cout, histMatch.coupe, histMatch.date, peutRegen, mat);
+        afficherAncienne(histMatch);
         return;
       }
 
@@ -1616,7 +1643,7 @@ window.MathJax = {
         const autreHist = hist.find((h) => h.matiere === mat);
         if (autreHist) {
           genre = autreHist.type || 'simple'; ecrire('maths-genre', genre);
-          afficherReponseIA(genre, autreHist.texte, autreHist.sujet, autreHist.cout, autreHist.coupe, autreHist.date, peutRegen, mat);
+          afficherAncienne(autreHist);
           return;
         }
       }

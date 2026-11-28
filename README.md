@@ -10,7 +10,7 @@ Une application web installable sur téléphone (PWA) pour réviser la **spécia
 - **Mode IA (facultatif, payant)** : avec une clé API Anthropic enregistrée durablement sur l'appareil (`localStorage` + `IndexedDB`), Claude lit toutes les feuilles déposées pour remettre le cours au propre, l'expliquer sur mesure, générer des exercices adaptés ou vérifier un brouillon.
 - **Historique permanent avec recherche & Export PDF** : chaque cours, explication ou série d'exercices générés par l'IA reste conservé dans l'historique sur l'appareil (`IndexedDB` + `localStorage`) avec filtre par matière, recherche par mot-clé et export PDF en un clic.
 - **Paramètres & Apparence** : bouton **⚙️ Paramètres** en haut à droite pour régler l'apparence (**Clair** par défaut ou **Sombre**), enregistrer la clé Anthropic (Mode IA, Sonnet 5.5 par défaut), transférer la clé vers un téléphone par lien (`#cle=...`) ou forcer la mise à jour de l'application.
-- **Installation téléphone (PWA)** : installable sur Android et iPhone comme une vraie application hors-ligne (avec pré-cache des ressources principales et bibliothèques mathématiques/PDF).
+- **Installation téléphone (PWA)** : installable sur Android et iPhone comme une vraie application hors-ligne (avec pré-cache des ressources principales et bibliothèques mathématiques/PDF). La reconnaissance du texte sur les photos et le Mode IA demandent une connexion Internet.
 
 ## Programmes couverts
 
