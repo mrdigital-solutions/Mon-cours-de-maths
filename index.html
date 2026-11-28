@@ -51,7 +51,7 @@
       <h2>Ou dépose ton cours</h2>
       <div class="choix-mode-ia" id="choix-mode-ia" role="group" aria-label="Choisir le mode d'utilisation" hidden>
         <button type="button" class="mode-ia-btn" id="btn-mode-gratuit" aria-pressed="false">Mode gratuit</button>
-        <button type="button" class="mode-ia-btn" id="btn-mode-ia" aria-pressed="true">✨ Mode IA (Claude)</button>
+        <button type="button" class="mode-ia-btn" id="btn-mode-ia" aria-pressed="true">✨ Mode IA</button>
       </div>
       <span class="discret fichier">
         📄 Ajouter des feuilles (PDF, photos ou texte)
@@ -133,7 +133,7 @@
       <div class="sous-bloc">
         <h3>Mode IA (clé Anthropic)</h3>
         <div id="zone-saisie-cle" class="champ-bloc">
-          <p>Avec une clé Anthropic, l'IA Claude lit vraiment les feuilles déposées dans « Mon cours », remet le cours au propre, l'explique et invente des exercices dessus. Chaque demande est payante, à l'usage, sur le compte Anthropic de la clé. Sans clé, tout le reste de l'application fonctionne gratuitement et hors-ligne.</p>
+          <p>Avec une clé Anthropic, l'IA lit vraiment les feuilles déposées dans « Mon cours », remet le cours au propre, l'explique et invente des exercices dessus. Chaque demande est payante, à l'usage, sur le compte Anthropic de la clé. Sans clé, tout le reste de l'application fonctionne gratuitement et hors-ligne.</p>
           <p>La clé est enregistrée durablement dans ce téléphone / navigateur (<code>localStorage</code> + <code>IndexedDB</code>). Le cours déposé est envoyé à Anthropic uniquement quand tu lances une action IA.</p>
           <label for="cle">Clé Anthropic</label>
           <input type="password" id="cle" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
@@ -305,15 +305,15 @@ window.MathJax = {
   const LISTE_COURS = { maths: window.COURS || [], pc: window.COURS_PC || [] };
   const LISTE_EXOS = { maths: window.EXERCICES || {}, pc: window.EXERCICES_PC || {} };
   const cleChapitre = (m) => (m === 'pc' ? 'pc-chapitre' : 'maths-chapitre');
-  const cleChapMonCours = (m = matiere) => (m === 'pc' ? 'pc-moncours-chap' : 'maths-moncours-chap');
-  const lireChapMonCours = (m = matiere) => {
-    const liste = LISTE_COURS[m] || [];
-    const sauve = lire(cleChapMonCours(m), '');
-    return liste.some((c) => c.id === sauve) ? sauve : (liste[0] ? liste[0].id : '');
+  /* Chapitre trouvé pour « Mon cours » : lié aux feuilles présentes, pour qu'un ancien choix ne colle pas à un nouveau cours. */
+  const signature = (feuilles) => feuilles.map((f) => f.size + ':' + f.lastModified).sort().join('|');
+  const lireReco = (m, sig) => {
+    try { const v = JSON.parse(lire('moncours-reco-' + m, 'null')); return v && v.sig === sig ? v : null; } catch (e) { return null; }
   };
-  const ecrireChapMonCours = (id, m = matiere) => ecrire(cleChapMonCours(m), id);
+  const ecrireReco = (m, sig, id) => ecrire('moncours-reco-' + m, JSON.stringify({ sig, id: id || '' }));
+  const chapitreParId = (id) => LISTE_COURS.maths.concat(LISTE_COURS.pc).find((c) => c.id === id);
+  const nomMatiere = (m) => (m === 'pc' ? 'Physique-Chimie' : 'Mathématiques');
   const coursActuels = () => LISTE_COURS[matiere] || [];
-  const exosActuels = () => LISTE_EXOS[matiere] || {};
 
   let matiere = lire('maths-matiere', 'maths');
   if (matiere !== 'maths' && matiere !== 'pc') matiere = 'maths';
@@ -660,53 +660,77 @@ window.MathJax = {
     }
     return ocrPret;
   }
+  const avecDelai = (promesse, ms) => Promise.race([promesse, new Promise((r) => setTimeout(() => r(null), ms))]);
   async function ocrImage(src) {
     try {
-      const T = await Promise.race([loadTesseract(), new Promise((r) => setTimeout(() => r(null), 5000))]);
+      const T = await avecDelai(loadTesseract(), 25000);
       if (!T) return '';
-      const res = await Promise.race([
-        T.recognize(src, 'fra'),
-        new Promise((r) => setTimeout(() => r(null), 12000))
-      ]);
+      /* La première lecture télécharge le dictionnaire français : il faut laisser du temps sur téléphone. */
+      const res = await avecDelai(T.recognize(src, 'fra'), 90000);
       return res && res.data && res.data.text ? res.data.text : '';
     } catch (e) { return ''; }
   }
-  const ocrFaits = new Set();
-  async function detecterChapitreDepuisFeuilles(feuilles, mat) {
-    if (!feuilles.length || cle()) return;
-    const emp = empreinteFeuilles(feuilles);
-    const cleAuto = cleChapMonCours(mat) + '-auto:' + emp;
-    if (ocrFaits.has(cleAuto) || lire(cleChapMonCours(mat) + '-manuel:' + emp, '') || lire(cleAuto, '')) return;
-    ocrFaits.add(cleAuto);
-    ecrire(cleAuto, '1');
-    const texteExist = feuilles.map((f) => f.texte || '').join(' ').trim();
-    if (texteExist) {
-      const trouve = window.reconnaitreChapitre(texteExist, mat);
-      if (trouve) {
-        const cibleMat = window.matiereDuChapitre ? window.matiereDuChapitre(trouve) : mat;
-        ecrireChapMonCours(trouve, cibleMat);
-        if (matiere === mat && chapitre === 'mon-cours') afficher();
+  /* PDF scanné (sans texte) : on transforme ses deux premières pages en images pour les lire. */
+  async function ocrPdf(blob) {
+    try {
+      const doc = await (await pdfjs()).getDocument({ data: await blob.arrayBuffer(), isEvalSupported: false }).promise;
+      let t = '';
+      for (let n = 1; n <= Math.min(doc.numPages, 2); n++) {
+        const page = await doc.getPage(n);
+        const vue = page.getViewport({ scale: 1600 / page.getViewport({ scale: 1 }).width });
+        const toile = document.createElement('canvas');
+        toile.width = Math.round(vue.width); toile.height = Math.round(vue.height);
+        await page.render({ canvasContext: toile.getContext('2d'), viewport: vue }).promise;
+        t += (await ocrImage(toile.toDataURL('image/jpeg', 0.9))) + '\n';
       }
-      return;
+      return t.trim();
+    } catch (e) { return ''; }
+  }
+  const estPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+  const estImage = (f) => (f.type || '').startsWith('image/');
+  const texteConnu = (feuilles) => feuilles.map((f) =>
+    String(f.name || '').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ') + '\n' + (f.texte || '')).join('\n');
+
+  /* Trouve la matière et le chapitre : d'abord avec le texte déjà lisible, puis en lisant les photos et les scans.
+     Le texte lu est ajouté aux feuilles (propriété « texte »). Tout se passe sans la clé IA. */
+  async function trouverChapitre(feuilles, avecOcr, progres) {
+    let trouve = window.reconnaitreChapitre(texteConnu(feuilles));
+    if (trouve || !avecOcr) return trouve;
+    const aLire = feuilles.filter((f) => (f.texte || '').trim().length < 40 && (estImage(f) || estPdf(f))).slice(0, 4);
+    for (let i = 0; i < aLire.length && !trouve; i++) {
+      progres(i + 1, aLire.length);
+      const f = aLire[i];
+      const extrait = estImage(f) ? await ocrImage(f.dataUrl) : await ocrPdf(await fichierEnBlob(f));
+      if (!extrait) continue;
+      f.texte = extrait;
+      trouve = window.reconnaitreChapitre(texteConnu(feuilles));
     }
-    const premiereImg = feuilles.find((f) => (f.type || '').startsWith('image/') && f.dataUrl);
-    if (!premiereImg) return;
-    const extrait = await ocrImage(premiereImg.dataUrl);
-    if (!extrait) return;
-    const maj = (await lireFeuilles(mat)).map((x) => (x.name === premiereImg.name && x.lastModified === premiereImg.lastModified ? { ...x, texte: extrait } : x));
-    await garderFeuilles(maj, mat);
-    const trouve = window.reconnaitreChapitre(extrait, mat);
-    if (trouve && !lire(cleChapMonCours(mat) + '-manuel:' + emp, '')) {
-      const cibleMat = window.matiereDuChapitre ? window.matiereDuChapitre(trouve) : mat;
-      ecrireChapMonCours(trouve, cibleMat);
-      const titre = (LISTE_COURS[cibleMat] || []).find((c) => c.id === trouve)?.titre || '';
-      if (matiere === mat && chapitre === 'mon-cours') {
-        if (titre) dire('Chapitre reconnu sur ta photo : ' + titre + '. Tu peux le modifier ci-dessous.');
-        afficher();
-      }
+    return trouve;
+  }
+  const messageLecture = (i, n) => '🔎 Lecture de la feuille ' + i + ' sur ' + n + '… (la première fois, cela peut prendre une minute)';
+
+  /* Feuilles déjà enregistrées mais pas encore analysées. */
+  const analysesEnCours = new Set();
+  async function analyserEnFond(feuilles, mat, sig) {
+    if (analysesEnCours.has(mat + sig)) return;
+    analysesEnCours.add(mat + sig);
+    try {
+      const copies = feuilles.map((f) => ({ ...f }));
+      const trouve = await trouverChapitre(copies, true, (i, n) => dire(messageLecture(i, n)));
+      const actuelles = await lireFeuilles(mat);
+      if (signature(actuelles) !== sig || lireReco(mat, sig)) return;
+      await garderFeuilles(actuelles.map((f) => {
+        const lue = copies.find((c) => c.size === f.size && c.lastModified === f.lastModified);
+        return lue && lue.texte ? { ...f, texte: lue.texte } : f;
+      }), mat);
+      ecrireReco(mat, sig, trouve);
+      dire(trouve ? '✅ Reconnu : ' + nomMatiere(window.matiereDuChapitre(trouve)) + ' · ' + chapitreParId(trouve).titre + '.' : 'Je n\'ai pas reconnu le chapitre de tes feuilles.');
+      if (matiere === mat && chapitre === 'mon-cours') afficher(null, true);
+    } finally {
+      analysesEnCours.delete(mat + sig);
     }
   }
-  async function texteDuFichier(f, tenterOcr) {
+  async function texteDuFichier(f) {
     if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
       const doc = await (await pdfjs()).getDocument({ data: await f.arrayBuffer(), isEvalSupported: false }).promise;
       let t = '';
@@ -716,62 +740,54 @@ window.MathJax = {
       return t;
     }
     if (f.type.startsWith('text/') || /\.txt$/i.test(f.name)) return f.text();
-    if (tenterOcr && (f.type || '').startsWith('image/')) return ocrImage(f);
     return '';
   }
   async function ajouterFichiersAuCours(brutes) {
     if (!brutes.length) return;
+    const matDepart = matiere;
     dire('Préparation et sauvegarde de tes feuilles…');
-    let texte = '';
     const nouvelles = [];
     for (const f of brutes) {
       let t = '';
-      try { t = await texteDuFichier(f, !cle() && !texte.trim()); texte += ' ' + t; } catch (err) {}
+      try { t = await texteDuFichier(f); } catch (err) {}
       nouvelles.push(await preparerFeuille(f, t));
     }
-    const trouve = !cle() ? window.reconnaitreChapitre(texte, matiere) : null;
-    let cibleMatiere = matiere;
-    if (trouve && window.matiereDuChapitre) {
-      cibleMatiere = window.matiereDuChapitre(trouve);
-      if (cibleMatiere !== matiere) {
-        matiere = cibleMatiere;
-        ecrire('maths-matiere', matiere);
-        majBoutonsMatieres();
-        construireChapitres();
-      }
+    dire('🔎 Je cherche de quel chapitre il s\'agit…');
+    /* En Mode IA, c'est l'IA qui lira les photos : on se contente du texte déjà lisible pour choisir la matière. */
+    const trouve = await trouverChapitre(nouvelles, !cle(), (i, n) => dire(messageLecture(i, n)));
+    const cibleMatiere = trouve ? window.matiereDuChapitre(trouve) : matDepart;
+    if (cibleMatiere !== matiere) {
+      matiere = cibleMatiere;
+      ecrire('maths-matiere', matiere);
+      majBoutonsMatieres();
+      construireChapitres();
     }
     const feuilles = (await lireFeuilles(cibleMatiere)).concat(nouvelles);
     const sauvees = await garderFeuilles(feuilles, cibleMatiere);
-    const nomMat = cibleMatiere === 'pc' ? 'Physique-Chimie' : 'Maths';
+    if (trouve || !cle()) ecrireReco(cibleMatiere, signature(feuilles), trouve);
     const combien = nouvelles.length > 1 ? nouvelles.length + ' feuilles ajoutées' : 'Feuille ajoutée';
-    const total = ' (' + feuilles.length + ' au total dans « Mon cours » · ' + nomMat + ').';
+    const total = ' (' + feuilles.length + ' au total dans « Mon cours » · ' + nomMatiere(cibleMatiere) + ').';
     chapitre = 'mon-cours'; ecrire(cleChapitre(cibleMatiere), 'mon-cours');
-    if (cle()) {
-      dire(combien + total + ' Clique sur une bulle ci-dessous.');
-    } else if (trouve) {
-      ecrireChapMonCours(trouve, cibleMatiere);
-      ecrire(cleChapMonCours(cibleMatiere) + '-auto:' + empreinteFeuilles(feuilles), '1');
-      const titre = coursActuels().find((c) => c.id === trouve).titre;
-      dire('Chapitre reconnu : ' + titre + '. ' + combien + total + ' Clique sur Le cours, Explique-moi simplement ou Des exercices.');
-    } else {
-      if (!cle()) ecrire(cleChapMonCours(cibleMatiere) + '-auto:' + empreinteFeuilles(feuilles), '1');
-      dire(combien + total + ' Choisis le chapitre de tes feuilles ci-dessous (ou active le Mode IA dans ⚙️ Paramètres).');
-    }
+    if (trouve) dire('✅ Reconnu : ' + nomMatiere(cibleMatiere) + ' · ' + chapitreParId(trouve).titre + '. ' + combien + total);
+    else if (cle()) dire(combien + total + ' Clique sur une bulle ci-dessous.');
+    else dire(combien + total + ' Je n\'ai pas reconnu le chapitre : choisis-le ci-dessous (ou active le Mode IA dans ⚙️ Paramètres).');
     if (!sauvees) dire($('message-cours').textContent + ' ⚠️ Impossible de les enregistrer sur cet appareil (stockage plein ou bloqué) : elles seront perdues à la fermeture.');
     genre = 'simple';
     ecrire('maths-genre', genre);
     afficher();
   }
+  let fileAjouts = Promise.resolve(); /* un dépôt à la fois, même si la lecture d'une photo est longue */
   const gererSelectionFichiers = (e) => {
     const brutes = [...e.target.files];
     e.target.value = '';
-    ajouterFichiersAuCours(brutes);
+    fileAjouts = fileAjouts.then(() => ajouterFichiersAuCours(brutes))
+      .catch(() => dire('Impossible d\'ajouter ces feuilles. Réessaie avec une autre photo ou un autre fichier.'));
   };
   $('depot').addEventListener('change', gererSelectionFichiers);
 
   const NIVEAUX = ['pour démarrer', 'niveau contrôle', 'pour aller plus loin'];
   function exercices(niveau, idChapitre = chapitre, cible = sortie) {
-    const modeles = exosActuels()[idChapitre];
+    const modeles = LISTE_EXOS.maths[idChapitre] || LISTE_EXOS.pc[idChapitre];
     if (!modeles) return;
     cible.textContent = '';
     if (niveau === 'flash') {
@@ -899,7 +915,7 @@ window.MathJax = {
     ecrire('maths-ia-active', actif ? '1' : '0');
     majIA();
     majFichier();
-    dire(actif ? 'Mode IA (Claude) activé. Choisis une bulle ci-dessous puis lance la génération souhaitée.' : 'Mode gratuit activé (ta clé reste enregistrée pour plus tard).');
+    dire(actif ? 'Mode IA activé. Choisis une bulle ci-dessous puis lance la génération souhaitée.' : 'Mode gratuit activé (ta clé reste enregistrée pour plus tard).');
     if (chapitre === 'mon-cours') afficher();
   }
   $('btn-mode-gratuit').onclick = () => definirModeIA(false);
@@ -1347,7 +1363,7 @@ window.MathJax = {
       est(A.PermissionDeniedError) ? 'Cette clé n\'a pas le droit d\'utiliser ce modèle. Essaie un autre modèle dans « ⚙️ Paramètres ».' :
       est(A.RateLimitError) ? 'Trop de demandes pour l\'instant. Réessaie dans une minute.' :
       est(A.BadRequestError) && /credit|billing/i.test(e.message || '') ? 'Le compte Anthropic n\'a plus de crédit. Il faut en ajouter sur le compte de la clé.' :
-      est(A.BadRequestError) ? 'Claude n\'a pas pu lire ce fichier (' + (e.message || 'demande refusée') + ').' :
+      est(A.BadRequestError) ? 'L\'IA n\'a pas pu lire ce fichier (' + (e.message || 'demande refusée') + ').' :
       est(A.APIConnectionError) || !Anthropic ? 'Connexion impossible. Vérifie Internet, puis réessaie.' :
       'Un problème est survenu. Réessaie dans un instant.';
   }
@@ -1362,7 +1378,7 @@ window.MathJax = {
         b.textContent = '✨ Réactiver le Mode IA et vérifier';
         b.onclick = () => { definirModeIA(true); verifierBrouillon(exo, texteEleve, fichierPhoto, zoneSortie, btn); };
       } else {
-        p.textContent = 'Enregistre une clé Anthropic dans ⚙️ Paramètres pour faire vérifier ton brouillon par Claude.';
+        p.textContent = 'Enregistre une clé Anthropic dans ⚙️ Paramètres pour faire vérifier ton brouillon par l\'IA.';
         b.textContent = '⚙️ Ouvrir les paramètres';
         b.onclick = ouvrirParametres;
       }
@@ -1381,7 +1397,7 @@ window.MathJax = {
     btn.disabled = true;
     btn.textContent = 'Vérification…';
     const pEtat = document.createElement('p'); pEtat.className = 'aide'; pEtat.style.margin = '4px 0';
-    pEtat.textContent = 'Claude regarde ton brouillon…';
+    pEtat.textContent = 'L\'IA regarde ton brouillon…';
     const corpsRendu = document.createElement('div');
     zoneSortie.textContent = '';
     zoneSortie.append(pEtat, corpsRendu);
@@ -1459,7 +1475,7 @@ window.MathJax = {
     documentActuel = null;
     const majTitre = () => { $('titre-panneau').textContent = TITRES_IA[type] + ' · ' + (sujetCourant || 'Mon cours'); };
     majTitre();
-    const etat = document.createElement('p'); etat.className = 'aide'; etat.textContent = 'Claude lit ton cours…';
+    const etat = document.createElement('p'); etat.className = 'aide'; etat.textContent = 'L\'IA lit ton cours…';
     const zoneTexte = document.createElement('div');
     sortie.textContent = ''; sortie.append(etat, zoneTexte);
     panneau.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1480,9 +1496,9 @@ window.MathJax = {
           texte += ev.delta.text;
           const { sujet } = extraireSujet(texte);
           if (sujet) { sujetCourant = sujet; majTitre(); }
-          if (type === 'exo') etat.textContent = niveauExo === 'flash' ? 'Claude écrit ta question flash…' : 'Claude écrit l\'exercice ' + Math.max(1, (texte.match(/^\s*={3,}\s*EXERCICE/gmi) || []).length) + ' sur 3…';
+          if (type === 'exo') etat.textContent = niveauExo === 'flash' ? 'L\'IA écrit ta question flash…' : 'L\'IA écrit l\'exercice ' + Math.max(1, (texte.match(/^\s*={3,}\s*EXERCICE/gmi) || []).length) + ' sur 3…';
           else {
-            etat.textContent = type === 'cours' ? 'Claude met ton cours au propre…' : 'Claude écrit l\'explication…';
+            etat.textContent = type === 'cours' ? 'L\'IA met ton cours au propre…' : 'L\'IA écrit l\'explication…';
             if (Date.now() - dernier > 700) { dernier = Date.now(); montrer(); }
           }
         }
@@ -1513,7 +1529,7 @@ window.MathJax = {
         }
       }
       if (monJeton !== jetonIA || !message) return;
-      if (message.stop_reason === 'refusal') { zoneTexte.textContent = ''; etat.textContent = 'Claude n\'a pas pu traiter ce document. Vérifie que c\'est bien un cours de maths ou de physique-chimie.'; return; }
+      if (message.stop_reason === 'refusal') { zoneTexte.textContent = ''; etat.textContent = 'L\'IA n\'a pas pu traiter ce document. Vérifie que c\'est bien un cours de maths ou de physique-chimie.'; return; }
       const { sujet, corps } = extraireSujet(texte);
       if (sujet) { sujetCourant = sujet; majTitre(); }
       const corpsFinal = corps || texte;
@@ -1665,7 +1681,7 @@ window.MathJax = {
       sortie.textContent = '';
       const p = document.createElement('p');
       p.className = 'aide';
-      p.textContent = feuilles.length + (feuilles.length > 1 ? ' feuilles déposées' : ' feuille déposée') + ' (' + nomMat + '). Tu peux générer avec Claude ou consulter en mode gratuit.';
+      p.textContent = feuilles.length + (feuilles.length > 1 ? ' feuilles déposées' : ' feuille déposée') + ' (' + nomMat + '). Tu peux générer avec l\'IA ou consulter en mode gratuit.';
       const ligne = document.createElement('div');
       ligne.className = 'ligne';
       const btn = document.createElement('button');
@@ -1683,32 +1699,60 @@ window.MathJax = {
       return;
     }
 
-    /* Mode gratuit avec feuilles déposées : aperçu direct des feuilles + sélecteur de chapitre pour les 3 bulles */
-    const idAssoc = lireChapMonCours(mat);
-    const chapAssoc = coursActuels().find((x) => x.id === idAssoc) || coursActuels()[0];
-    const titreGratuit = TITRES_GENRE[monGenre] + ' · Mon cours · ' + chapAssoc.titre;
-    $('titre-panneau').textContent = titreGratuit;
+    /* Mode gratuit avec feuilles déposées : le chapitre est trouvé automatiquement. */
+    const sig = signature(feuilles);
+    const reco = lireReco(mat, sig);
     sortie.textContent = '';
+    if (!reco) {
+      $('titre-panneau').textContent = TITRES_GENRE[monGenre] + ' · Mon cours';
+      const attente = document.createElement('p');
+      attente.className = 'aide';
+      attente.textContent = '🔎 Je cherche de quel chapitre il s\'agit… (une photo peut demander jusqu\'à une minute la première fois)';
+      sortie.append(attente);
+      analyserEnFond(feuilles, mat, sig);
+      return;
+    }
+    const chapAssoc = chapitreParId(reco.id);
+    const matAssoc = chapAssoc ? window.matiereDuChapitre(chapAssoc.id) : mat;
+    const titreGratuit = TITRES_GENRE[monGenre] + ' · Mon cours' + (chapAssoc ? ' · ' + chapAssoc.titre : '');
+    $('titre-panneau').textContent = titreGratuit;
 
     const barre = document.createElement('div');
     barre.className = 'barre-moncours-gratuit';
     const lbl = document.createElement('label');
     lbl.setAttribute('for', 'chap-moncours-select');
-    lbl.textContent = 'Chapitre de tes feuilles :';
+    lbl.textContent = chapAssoc ? '✅ Reconnu : ' + nomMatiere(matAssoc) + ' · ' + chapAssoc.titre : 'Je n\'ai pas reconnu le chapitre. Choisis-le :';
     const sel = document.createElement('select');
     sel.id = 'chap-moncours-select';
-    coursActuels().forEach((ch) => {
-      const opt = document.createElement('option');
-      opt.value = ch.id;
-      opt.textContent = ch.titre;
-      sel.append(opt);
-    });
-    sel.value = chapAssoc.id;
+    const invite = document.createElement('option');
+    invite.value = ''; invite.textContent = '— Choisir le chapitre —'; invite.disabled = true;
+    sel.append(invite);
+    for (const m of ['maths', 'pc']) {
+      const groupe = document.createElement('optgroup');
+      groupe.label = nomMatiere(m);
+      LISTE_COURS[m].forEach((ch) => {
+        const opt = document.createElement('option');
+        opt.value = ch.id;
+        opt.textContent = ch.titre;
+        groupe.append(opt);
+      });
+      sel.append(groupe);
+    }
+    sel.value = chapAssoc ? chapAssoc.id : '';
     sel.onchange = () => {
-      ecrireChapMonCours(sel.value, mat);
-      ecrire(cleChapMonCours(mat) + '-manuel:' + emp, '1');
-      afficher(monGenre === 'exo' ? niveau : null);
+      ecrireReco(mat, sig, sel.value);
+      afficher(null, true);
     };
+    barre.append(lbl);
+    if (chapAssoc) {
+      /* La liste des chapitres ne s'affiche que si la reconnaissance s'est trompée. */
+      sel.hidden = true;
+      sel.setAttribute('aria-label', 'Choisir un autre chapitre');
+      const corriger = document.createElement('button');
+      corriger.type = 'button'; corriger.className = 'discret petit'; corriger.textContent = 'Ce n\'est pas le bon ?';
+      corriger.onclick = () => { sel.hidden = false; corriger.remove(); sel.focus(); };
+      barre.append(corriger);
+    }
     const btnIa = document.createElement('button');
     btnIa.type = 'button';
     btnIa.className = 'discret petit';
@@ -1719,57 +1763,58 @@ window.MathJax = {
       btnIa.textContent = '⚙️ Configurer l\'IA';
       btnIa.onclick = ouvrirParametres;
     }
-    barre.append(lbl, sel, btnIa);
+    barre.append(sel, btnIa);
 
     const contenuGratuit = document.createElement('div');
     sortie.append(barre, contenuGratuit);
 
-    documentActuel = { titre: titreGratuit, type: monGenre, matiere: mat, clonerDepuisSortie: true };
-    $('btn-pdf').hidden = false;
-    $('outils-exo').hidden = monGenre !== 'exo';
-
-    if (monGenre === 'exo') {
-      exercices(niveau || 'mix', chapAssoc.id, contenuGratuit);
-    } else if (monGenre === 'simple') {
-      contenuGratuit.append(bloc(chapAssoc.simple));
-      typographier(contenuGratuit);
-    } else {
-      const blocFeuilles = document.createElement('div');
-      const hFeuilles = document.createElement('h3');
-      hFeuilles.style.marginTop = '8px';
-      hFeuilles.textContent = feuilles.length > 1 ? 'Tes ' + feuilles.length + ' feuilles déposées' : 'Ta feuille déposée';
-      const grille = document.createElement('div');
-      grille.className = 'apercu-feuilles-grille';
-      feuilles.forEach((f, idx) => {
-        const fig = document.createElement('figure');
-        fig.className = 'apercu-feuille-carte';
-        if ((f.type || '').startsWith('image/') && f.dataUrl) {
-          const img = document.createElement('img');
-          img.className = 'apercu-feuille';
-          img.src = f.dataUrl;
-          img.alt = f.name || ('Feuille ' + (idx + 1));
-          fig.append(img);
-        } else if (f.texte) {
-          const ext = document.createElement('p');
-          ext.className = 'aide';
-          ext.style.margin = '0';
-          ext.textContent = f.texte.slice(0, 180).trim() + (f.texte.length > 180 ? '…' : '');
-          fig.append(ext);
-        }
-        const cap = document.createElement('figcaption');
-        cap.textContent = 'Feuille ' + (idx + 1) + ' : ' + (f.name || 'document');
-        fig.append(cap);
-        grille.append(fig);
-      });
-      const blocFiche = bloc(chapAssoc.cours);
-      const hFiche = document.createElement('h3');
-      hFiche.textContent = 'Fiche de cours associée · ' + chapAssoc.titre;
-      blocFeuilles.append(hFeuilles, grille);
-      contenuGratuit.append(blocFeuilles, hFiche, blocFiche);
-      typographier(contenuGratuit);
+    if (chapAssoc) {
+      documentActuel = { titre: titreGratuit, type: monGenre, matiere: matAssoc, clonerDepuisSortie: true };
+      $('btn-pdf').hidden = false;
+      $('outils-exo').hidden = monGenre !== 'exo';
+      if (monGenre === 'exo') { exercices(niveau || 'mix', chapAssoc.id, contenuGratuit); return; }
+      if (monGenre === 'simple') {
+        contenuGratuit.append(bloc(chapAssoc.simple));
+        typographier(contenuGratuit);
+        return;
+      }
     }
 
-    detecterChapitreDepuisFeuilles(feuilles, mat);
+    const blocFeuilles = document.createElement('div');
+    const hFeuilles = document.createElement('h3');
+    hFeuilles.style.marginTop = '8px';
+    hFeuilles.textContent = feuilles.length > 1 ? 'Tes ' + feuilles.length + ' feuilles déposées' : 'Ta feuille déposée';
+    const grille = document.createElement('div');
+    grille.className = 'apercu-feuilles-grille';
+    feuilles.forEach((f, idx) => {
+      const fig = document.createElement('figure');
+      fig.className = 'apercu-feuille-carte';
+      if (estImage(f) && f.dataUrl) {
+        const img = document.createElement('img');
+        img.className = 'apercu-feuille';
+        img.src = f.dataUrl;
+        img.alt = f.name || ('Feuille ' + (idx + 1));
+        fig.append(img);
+      } else if (f.texte) {
+        const ext = document.createElement('p');
+        ext.className = 'aide';
+        ext.style.margin = '0';
+        ext.textContent = f.texte.slice(0, 180).trim() + (f.texte.length > 180 ? '…' : '');
+        fig.append(ext);
+      }
+      const cap = document.createElement('figcaption');
+      cap.textContent = 'Feuille ' + (idx + 1) + ' : ' + (f.name || 'document');
+      fig.append(cap);
+      grille.append(fig);
+    });
+    blocFeuilles.append(hFeuilles, grille);
+    contenuGratuit.append(blocFeuilles);
+    if (chapAssoc) {
+      const hFiche = document.createElement('h3');
+      hFiche.textContent = 'Fiche de cours associée · ' + chapAssoc.titre;
+      contenuGratuit.append(hFiche, bloc(chapAssoc.cours));
+    }
+    typographier(contenuGratuit);
   }
 
   document.querySelectorAll('.bulle').forEach((b) => {

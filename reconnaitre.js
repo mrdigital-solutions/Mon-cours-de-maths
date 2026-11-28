@@ -21,24 +21,29 @@ const MOTS_PC = {
   'pc-lewis-polarite': { 'lewis': 5, 'doublet non liant': 4, 'doublets non liants': 4, 'electronegativite': 5, 'polarite': 4, 'polaire': 3, 'apolaire': 3, 'tetraedrique': 3, 'extraction liquide': 4, 'tensioactif': 3 },
   'pc-chimie-organique': { 'chimie organique': 4, 'groupe caracteristique': 4, 'alcane': 3, 'alcool': 2, 'aldehyde': 3, 'cetone': 3, 'acide carboxylique': 4, 'infrarouge': 4, 'transmittance': 4, 'chauffage a reflux': 5, 'chromatographie': 3, 'rendement': 2 },
   'pc-combustion': { 'combustion': 5, 'combustible': 3, 'comburant': 3, 'exothermique': 3, 'energie molaire de reaction': 5, 'energie de liaison': 4, 'pouvoir calorifique': 5 },
-  'pc-interactions-champs': { 'coulomb': 5, 'gravitation': 4, 'champ electrostatique': 5, 'champ de pesanteur': 4, 'interaction fondamentale': 4, 'charge ponctuelle': 4 },
+  'pc-interactions-champs': { 'coulomb': 5, 'gravitation': 4, 'champ electrostatique': 5, 'interaction electrostatique': 5, 'interaction gravitationnelle': 5, 'champ de gravitation': 5, 'champ de pesanteur': 4, 'interaction fondamentale': 4, 'charge ponctuelle': 4 },
   'pc-fluides': { 'boyle-mariotte': 5, 'boyle mariotte': 5, 'statique des fluides': 5, 'pression': 3, 'force pressante': 4, 'pascal': 2, 'profondeur': 2, 'incompressible': 3 },
-  'pc-mouvement-newton': { 'vecteur vitesse': 4, 'variation du vecteur vitesse': 5, 'deuxieme loi de newton': 5, '2e loi de newton': 5, 'chronophotograph': 4, 'referentiel galileen': 4, 'principe d\'inertie': 3 },
+  'pc-mouvement-newton': { 'vecteur vitesse': 4, 'variation du vecteur vitesse': 5, 'deuxieme loi de newton': 5, 'loi de newton': 4, 'variation de vitesse': 3, '2e loi de newton': 5, 'chronophotograph': 4, 'referentiel galileen': 4, 'principe d\'inertie': 3 },
   'pc-electricite': { 'effet joule': 5, 'puissance electrique': 5, 'energie electrique': 4, 'force electromotrice': 5, 'resistance interne': 4, 'loi des mailles': 4, 'loi des noeuds': 4, 'intensite': 2 },
   'pc-energie-mecanique': { 'energie cinetique': 5, 'travail d\'une force': 5, 'energie potentielle': 4, 'energie mecanique': 5, 'frottement': 2, 'conservative': 3, 'theoreme de l\'energie cinetique': 5 },
   'pc-ondes-optique': { 'onde mecanique': 5, 'longueur d\'onde': 5, 'celerite': 4, 'lentille': 4, 'relation de conjugaison': 5, 'distance focale': 4, 'grandissement': 4, 'photon': 5, 'electronvolt': 3 }
 };
 
-const simplifier = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+const simplifier = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/’/g, "'").replace(/\s+/g, ' ');
+
+/* Un mot-clé doit commencer un mot (« pression » ne compte pas dans « expression »).
+   Ceux-ci doivent aussi le terminer, au pluriel près (« mole » n'est pas « molécule »). */
+const MOTS_EXACTS = ['suite', 'mole', 'raison', 'racine', 'norme', 'rayon', 'pascal', 'maximum', 'minimum'];
+const compter = (t, mot) => {
+  const motif = mot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (MOTS_EXACTS.includes(mot) ? 's?(?![a-z])' : '');
+  return (t.match(new RegExp('(^|[^a-z0-9])' + motif, 'g')) || []).length;
+};
 
 const chercher = (dict, t) => {
   let meilleur = null, max = 0, second = 0;
   for (const id in dict) {
     let score = 0;
-    for (const mot in dict[id]) {
-      const n = Math.min(t.split(mot).length - 1, 8);
-      score += n * dict[id][mot];
-    }
+    for (const mot in dict[id]) score += Math.min(compter(t, mot), 8) * dict[id][mot];
     if (score > max) { second = max; max = score; meilleur = id; } else if (score > second) second = score;
   }
   return (max >= 6 && max >= second * 1.3) ? meilleur : null;
@@ -46,12 +51,9 @@ const chercher = (dict, t) => {
 
 window.matiereDuChapitre = (id) => (String(id || '').startsWith('pc-') ? 'pc' : 'maths');
 
-/* Renvoie l'identifiant du chapitre reconnu, ou null si le texte ne permet pas de trancher. */
-window.reconnaitreChapitre = (texte, matiereCourante) => {
+/* Renvoie l'identifiant du chapitre reconnu (maths et physique-chimie comparées ensemble), ou null si le texte ne permet pas de trancher. */
+window.reconnaitreChapitre = (texte) => {
   const t = simplifier(texte || '');
-  if (!t) return null;
-  if (matiereCourante === 'pc') return chercher(MOTS_PC, t) || chercher(MOTS, t);
-  if (matiereCourante === 'maths') return chercher(MOTS, t) || chercher(MOTS_PC, t);
-  return chercher({ ...MOTS, ...MOTS_PC }, t);
+  return t.trim() ? chercher({ ...MOTS, ...MOTS_PC }, t) : null;
 };
 })();
