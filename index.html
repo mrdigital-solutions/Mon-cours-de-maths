@@ -54,10 +54,22 @@
         <button type="button" class="mode-ia-btn" id="btn-mode-ia" aria-pressed="true">✨ Mode IA</button>
       </div>
       <span class="discret fichier">
-        📄 Ajouter des feuilles (PDF, photos ou texte)
+        📄 Ajouter des feuilles (PDF ou photos)
         <input type="file" id="depot" multiple accept=".pdf,.txt,application/pdf,text/plain,image/*" aria-label="Déposer les feuilles de mon cours">
       </span>
+      <button type="button" class="discret" id="btn-texte" aria-expanded="false" aria-controls="zone-texte">✍️ Écrire ou coller un texte</button>
       <button type="button" class="discret petit" id="vider-feuilles" hidden>Tout retirer</button>
+      <div class="zone-texte" id="zone-texte" hidden>
+        <label for="texte-titre">Titre (facultatif)</label>
+        <input type="text" id="texte-titre" maxlength="60" placeholder="Ex. : Second degré">
+        <label for="texte-cours">Ton texte</label>
+        <textarea id="texte-cours" rows="8" placeholder="Écris ton cours ici, ou colle un texte copié (appui long, puis « Coller »)…"></textarea>
+        <div class="ligne">
+          <button type="button" class="discret" id="texte-ajouter">Ajouter ce texte</button>
+          <button type="button" class="discret" id="texte-fermer">Fermer</button>
+        </div>
+        <p class="aide" id="texte-erreur" role="alert" hidden></p>
+      </div>
       <ul id="fichiers" class="fichiers" hidden></ul>
       <p class="aide" id="message-cours" role="status" aria-live="polite">Dépose les feuilles de ton cours (PDF, photos ou texte) : elles restent sur ton appareil, dans « Mon cours ».</p>
     </div>
@@ -130,7 +142,7 @@
         <p class="aide" style="margin:0">Le fond clair reste activé par défaut sur ordinateur et sur téléphone.</p>
       </div>
 
-      <div class="sous-bloc">
+      <div class="sous-bloc" id="reglages-parent" hidden>
         <h3>Mode IA (clé Anthropic)</h3>
         <div id="zone-saisie-cle" class="champ-bloc">
           <p>Avec une clé Anthropic, l'IA lit vraiment les feuilles déposées dans « Mon cours », remet le cours au propre, l'explique et invente des exercices dessus. Chaque demande est payante, à l'usage, sur le compte Anthropic de la clé. Sans clé, tout le reste de l'application fonctionne gratuitement et hors-ligne.</p>
@@ -149,12 +161,6 @@
             <button type="button" class="discret petit" id="cle-retirer">Supprimer la clé</button>
           </div>
         </div>
-        <label for="modele">Modèle</label>
-        <select id="modele">
-          <option value="claude-sonnet-5-5">Sonnet 5.5 : recommandé — rapide et précis (environ 5 à 10 centimes)</option>
-          <option value="claude-haiku-5-5">Haiku 5.5 : ultra-économique pour remettre au propre (moins d'un centime)</option>
-          <option value="claude-opus-5-5">Opus 5.5 : approfondi pour les exercices complexes (10 à 20 centimes)</option>
-        </select>
         <p class="aide" id="depense" style="margin:0"></p>
         <div class="ligne">
           <button type="button" class="discret" id="lien-tel" hidden>Copier le lien avec ma clé (pour le téléphone)</button>
@@ -216,7 +222,17 @@ window.MathJax = {
     modalParams.hidden = false;
     $('fermer-parametres').focus();
   };
+  /* La clé n'est pas montrée à l'élève. Le parent l'affiche en touchant 7 fois le titre « Paramètres » ;
+     elle se recache à la fermeture. Ce n'est qu'un masquage : la clé reste enregistrée sur l'appareil. */
+  let touches = 0, derniereTouche = 0;
+  $('titre-parametres').addEventListener('click', () => {
+    touches = Date.now() - derniereTouche < 1500 ? touches + 1 : 1;
+    derniereTouche = Date.now();
+    if (touches >= 7) { $('reglages-parent').hidden = false; touches = 0; }
+  });
   const fermerParametres = () => {
+    $('reglages-parent').hidden = true;
+    touches = 0;
     modalParams.hidden = true;
     $('btn-parametres').focus();
   };
@@ -505,7 +521,10 @@ window.MathJax = {
   }
   async function fichierEnBlob(f) {
     if (f instanceof Blob) return f;
-    if (f && f.dataUrl) return dataUrlEnBlob(f.dataUrl);
+    if (f && f.dataUrl) {
+      const b = dataUrlEnBlob(f.dataUrl);
+      return b.type === 'text/plain' ? new Blob([b], { type: 'text/plain;charset=utf-8' }) : b;
+    }
     if (f && typeof f.texte === 'string') return new Blob([f.texte], { type: f.type || 'text/plain' });
     return new Blob([], { type: 'application/octet-stream' });
   }
@@ -770,7 +789,7 @@ window.MathJax = {
     chapitre = 'mon-cours'; ecrire(cleChapitre(cibleMatiere), 'mon-cours');
     if (trouve) dire('✅ Reconnu : ' + nomMatiere(cibleMatiere) + ' · ' + chapitreParId(trouve).titre + '. ' + combien + total);
     else if (cle()) dire(combien + total + ' Clique sur une bulle ci-dessous.');
-    else dire(combien + total + ' Je n\'ai pas reconnu le chapitre : choisis-le ci-dessous (ou active le Mode IA dans ⚙️ Paramètres).');
+    else dire(combien + total + ' Je n\'ai pas reconnu le chapitre : choisis-le ci-dessous.');
     if (!sauvees) dire($('message-cours').textContent + ' ⚠️ Impossible de les enregistrer sur cet appareil (stockage plein ou bloqué) : elles seront perdues à la fermeture.');
     genre = 'simple';
     ecrire('maths-genre', genre);
@@ -784,6 +803,41 @@ window.MathJax = {
       .catch(() => dire('Impossible d\'ajouter ces feuilles. Réessaie avec une autre photo ou un autre fichier.'));
   };
   $('depot').addEventListener('change', gererSelectionFichiers);
+
+  /* Texte écrit ou collé : il devient une feuille comme les autres (même reconnaissance, même stockage). */
+  const montrerZoneTexte = (ouvert) => {
+    $('zone-texte').hidden = !ouvert;
+    $('btn-texte').setAttribute('aria-expanded', String(ouvert));
+    $('texte-erreur').hidden = true;
+    if (ouvert) $('texte-cours').focus();
+  };
+  $('btn-texte').onclick = () => montrerZoneTexte($('zone-texte').hidden);
+  $('texte-fermer').onclick = () => montrerZoneTexte(false); /* le texte tapé reste dans la case */
+  $('texte-ajouter').onclick = () => {
+    const contenu = $('texte-cours').value.trim();
+    if (!contenu) {
+      $('texte-erreur').textContent = 'Écris ou colle d\'abord ton texte.';
+      $('texte-erreur').hidden = false;
+      $('texte-cours').focus();
+      return;
+    }
+    const titre = $('texte-titre').value.trim() || 'Mon texte';
+    const fichier = new File([contenu], titre + '.txt', { type: 'text/plain', lastModified: Date.now() });
+    const bouton = $('texte-ajouter');
+    bouton.disabled = true;
+    fileAjouts = fileAjouts.then(() => ajouterFichiersAuCours([fichier]))
+      .then(() => {
+        $('texte-titre').value = '';
+        $('texte-cours').value = '';
+        montrerZoneTexte(false);
+        panneau.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      })
+      .catch(() => {
+        $('texte-erreur').textContent = 'Impossible d\'ajouter ce texte. Il reste dans la case : réessaie.';
+        $('texte-erreur').hidden = false;
+      })
+      .finally(() => { bouton.disabled = false; });
+  };
 
   const NIVEAUX = ['pour démarrer', 'niveau contrôle', 'pour aller plus loin'];
   function exercices(niveau, idChapitre = chapitre, cible = sortie) {
@@ -851,7 +905,7 @@ window.MathJax = {
   const cleStockee = () => lire('maths-cle', '');
   const iaActive = () => Boolean(cleStockee()) && lire('maths-ia-active', '1') !== '0';
   const cle = () => (iaActive() ? cleStockee() : '');
-  const modele = () => { const m = lire('maths-modele', 'claude-sonnet-5-5'); return TARIFS[m] ? m : 'claude-sonnet-5-5'; };
+  const modele = () => 'claude-sonnet-5-5'; /* Sonnet pour tout le monde : pas de choix dans les paramètres */
   const dollars = (x) => (x < 0.01 ? 'moins de 0,01' : x.toFixed(2).replace('.', ',')) + ' $';
 
   async function sauverParamsIA() {
@@ -906,7 +960,6 @@ window.MathJax = {
     $('cle-etat').textContent = aUneCle ? '' : 'Aucune clé enregistrée.';
     $('lien-tel').hidden = !aUneCle;
     $('partager-tel').hidden = !(aUneCle && typeof navigator.share === 'function');
-    $('modele').value = modele();
     const total = Number(lire('maths-depense', '0'));
     $('depense').textContent = total ? 'Dépense estimée depuis le début sur cet appareil : ' + dollars(total) : '';
   }
@@ -946,11 +999,6 @@ window.MathJax = {
     direReglages('Clé supprimée.');
     if (chapitre === 'mon-cours') afficher();
   };
-  $('modele').onchange = async () => {
-    ecrire('maths-modele', $('modele').value);
-    await sauverParamsIA();
-  };
-
   const construireLienCle = () => location.origin + location.pathname + '#cle=' + encodeURIComponent(cleStockee());
   $('lien-tel').onclick = async () => {
     if (!cleStockee()) return;
@@ -1359,8 +1407,8 @@ window.MathJax = {
     const est = (K) => K && e instanceof K;
     return e && e.message === 'trop-lourd' ? 'Ces feuilles sont trop lourdes ensemble (plus de 20 Mo). Retires-en quelques-unes ou dépose des fichiers plus légers.' :
       est(A.APIUserAbortError) ? 'Arrêté.' :
-      est(A.AuthenticationError) ? 'La clé Anthropic est refusée. Vérifie-la dans « ⚙️ Paramètres ».' :
-      est(A.PermissionDeniedError) ? 'Cette clé n\'a pas le droit d\'utiliser ce modèle. Essaie un autre modèle dans « ⚙️ Paramètres ».' :
+      est(A.AuthenticationError) ? 'Le Mode IA ne fonctionne pas pour le moment. Préviens la personne qui a installé l\'application.' :
+      est(A.PermissionDeniedError) ? 'Le Mode IA n\'est pas autorisé pour le moment. Préviens la personne qui a installé l\'application.' :
       est(A.RateLimitError) ? 'Trop de demandes pour l\'instant. Réessaie dans une minute.' :
       est(A.BadRequestError) && /credit|billing/i.test(e.message || '') ? 'Le compte Anthropic n\'a plus de crédit. Il faut en ajouter sur le compte de la clé.' :
       est(A.BadRequestError) ? 'L\'IA n\'a pas pu lire ce fichier (' + (e.message || 'demande refusée') + ').' :
@@ -1378,11 +1426,10 @@ window.MathJax = {
         b.textContent = '✨ Réactiver le Mode IA et vérifier';
         b.onclick = () => { definirModeIA(true); verifierBrouillon(exo, texteEleve, fichierPhoto, zoneSortie, btn); };
       } else {
-        p.textContent = 'Enregistre une clé Anthropic dans ⚙️ Paramètres pour faire vérifier ton brouillon par l\'IA.';
-        b.textContent = '⚙️ Ouvrir les paramètres';
-        b.onclick = ouvrirParametres;
+        p.textContent = 'La vérification par l\'IA n\'est pas activée sur cet appareil.';
       }
-      zoneSortie.append(p, b);
+      zoneSortie.append(p);
+      if (cleStockee()) zoneSortie.append(b);
       return;
     }
     const repTxt = (texteEleve || '').trim();
@@ -1753,17 +1800,15 @@ window.MathJax = {
       corriger.onclick = () => { sel.hidden = false; corriger.remove(); sel.focus(); };
       barre.append(corriger);
     }
-    const btnIa = document.createElement('button');
-    btnIa.type = 'button';
-    btnIa.className = 'discret petit';
+    barre.append(sel);
     if (cleStockee()) {
+      const btnIa = document.createElement('button');
+      btnIa.type = 'button';
+      btnIa.className = 'discret petit';
       btnIa.textContent = '✨ Utiliser l\'IA sur mes feuilles';
       btnIa.onclick = () => definirModeIA(true);
-    } else {
-      btnIa.textContent = '⚙️ Configurer l\'IA';
-      btnIa.onclick = ouvrirParametres;
+      barre.append(btnIa);
     }
-    barre.append(sel, btnIa);
 
     const contenuGratuit = document.createElement('div');
     sortie.append(barre, contenuGratuit);

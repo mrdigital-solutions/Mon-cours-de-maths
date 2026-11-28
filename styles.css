@@ -353,3 +353,14 @@ footer { color: var(--muted); font-size: 0.88rem; text-align: center; }
   .chap:hover { transform: none; }
   .chap.perso { grid-column: 1 / -1; text-align: center; }
 }
+
+/* Saisie d'un texte (16px : évite que l'iPhone zoome quand on touche la case). */
+.zone-texte { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; }
+.zone-texte[hidden] { display: none; }
+.zone-texte label { font-weight: 700; font-size: 0.9rem; }
+.zone-texte input, .zone-texte textarea {
+  font: inherit; font-size: 16px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; width: 100%; box-sizing: border-box;
+}
+.zone-texte textarea { resize: vertical; min-height: 140px; }
+.zone-texte .aide { margin: 0; color: var(--ink); font-weight: 700; }
