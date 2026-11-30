@@ -4,7 +4,7 @@ Une application web installable sur téléphone (PWA) pour réviser la **spécia
 
 - **Le cours** : définitions, formules, méthodes et exemples.
 - **Explique-moi simplement** : l'idée avec des mots simples, un exemple pas à pas, les pièges à éviter.
-- **Des exercices & Question flash** : trois exercices avec indice, correction détaillée et mode **⚡ 1 question flash** pour réviser en 5 minutes. Un bloc **✍️ Vérifier mon brouillon** permet aussi de soumettre sa réponse écrite ou prise en photo à Claude.
+- **Des exercices & Question flash** : 4 à 6 exercices avec indice et correction détaillée, en quatre niveaux (facile, contrôle, difficile, très difficile), avec un bouton pour en générer d'autres au même niveau (les énoncés déjà vus sur l'appareil ne sont pas resservis tant que d'autres sont possibles) et un mode **⚡ 1 question flash** pour réviser en 5 minutes. Un bloc **✍️ Vérifier mon brouillon** permet aussi de soumettre sa réponse écrite ou prise en photo à Claude.
 - **Suivi de progression** : possibilité de cocher chaque chapitre révisé (`✓`) avec compteur par matière.
 - **Dépôt de son cours** : l'élève peut déposer ses feuilles (PDF, photos ou texte), les réordonner, les renommer ou les retirer. Les feuilles restent sur son appareil (`IndexedDB`), s'affichent dans « Mon cours », et le site reconnaît automatiquement le chapitre (y compris par OCR gratuit sur les photos quand c'est possible) ou permet de l'associer manuellement en mode gratuit pour utiliser les 3 bulles immédiatement.
 - **Mode IA (facultatif, payant)** : avec une clé API Anthropic enregistrée durablement sur l'appareil (`localStorage` + `IndexedDB`), Claude lit toutes les feuilles déposées pour remettre le cours au propre, l'expliquer sur mesure, générer des exercices adaptés ou vérifier un brouillon.
@@ -22,6 +22,7 @@ Une application web installable sur téléphone (PWA) pour réviser la **spécia
 - `index.html` & `styles.css` : application PWA, interface et feuille de styles.
 - `cours.js` / `exercices.js` : cours, explications simples et exercices aléatoires de Mathématiques.
 - `physique-cours.js` / `physique-exercices.js` : cours, explications simples et exercices aléatoires de Physique-Chimie.
+- `exercices-plus.js` / `physique-exercices-plus.js` : exercices difficiles et très difficiles.
 - `reconnaitre.js` : reconnaissance locale du chapitre (Maths et Physique-Chimie).
 - `manifest.webmanifest`, `sw.js`, `icon-192.png`, `icon-512.png`, `pwa-192x192.svg`, `pwa-512x512.svg` : fichiers PWA pour l'installation mobile et le mode hors-ligne.
 

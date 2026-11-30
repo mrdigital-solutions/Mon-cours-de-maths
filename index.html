@@ -100,7 +100,7 @@
     </button>
     <button type="button" class="bulle exo" data-genre="exo">
       <strong>Des exercices</strong>
-      <span>Trois exercices avec indice et correction, nouveaux à chaque clic.</span>
+      <span>Jusqu'à 6 exercices corrigés, du plus facile au très difficile.</span>
     </button>
   </div>
 
@@ -110,9 +110,11 @@
       <div class="ligne">
         <div class="ligne" id="outils-exo" hidden>
           <button type="button" class="discret" data-niveau="flash">⚡ 1 question flash</button>
-          <button type="button" class="discret" data-niveau="0">Plus faciles</button>
-          <button type="button" class="discret" data-niveau="mix">D'autres exercices</button>
-          <button type="button" class="discret" data-niveau="2">Plus difficiles</button>
+          <button type="button" class="discret" data-niveau="0">Faciles</button>
+          <button type="button" class="discret" data-niveau="mix">Progressifs</button>
+          <button type="button" class="discret" data-niveau="2">Difficiles</button>
+          <button type="button" class="discret" data-niveau="3">🔥 Très difficiles</button>
+          <button type="button" class="discret" data-niveau="encore">🔄 D'autres (même niveau)</button>
         </div>
         <button type="button" class="discret" id="btn-revise" hidden>✓ Marquer comme révisé</button>
         <button type="button" class="discret pdf-btn" id="btn-pdf" hidden>Télécharger en PDF</button>
@@ -191,8 +193,10 @@ window.MathJax = {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js" async></script>
 <script src="cours.js"></script>
 <script src="exercices.js"></script>
+<script src="exercices-plus.js"></script>
 <script src="physique-cours.js"></script>
 <script src="physique-exercices.js"></script>
+<script src="physique-exercices-plus.js"></script>
 <script src="reconnaitre.js"></script>
 <script>
 (() => {
@@ -839,24 +843,59 @@ window.MathJax = {
       .finally(() => { bouton.disabled = false; });
   };
 
-  const NIVEAUX = ['pour démarrer', 'niveau contrôle', 'pour aller plus loin'];
+  /* Niveaux : 0 facile, 1 contrôle, 2 difficile, 3 très difficile */
+  const NIVEAUX = ['facile', 'niveau contrôle', 'difficile', 'très difficile'];
+  let niveauCourant = 'mix';
+  function marquerNiveau(niveau) {
+    niveauCourant = niveau;
+    document.querySelectorAll('#outils-exo button').forEach((b) => {
+      if (b.dataset.niveau !== 'encore') b.setAttribute('aria-pressed', String(b.dataset.niveau === String(niveau)));
+    });
+  }
+  const melanger = (t) => t.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
+  /* Mémoire des énoncés déjà proposés sur cet appareil, pour ne pas resservir les mêmes */
+  const lireVus = () => { try { return JSON.parse(lire('maths-exos-vus', '[]')) || []; } catch (e) { return []; } };
+  const empreinteTexte = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
+  function nouvelExercice(modele, vus) {
+    let e, h;
+    for (let essai = 0; essai < 40; essai++) { e = modele(); h = empreinteTexte(e.enonce); if (!vus.includes(h)) break; }
+    vus.push(h);
+    return e;
+  }
+  function choisirModeles(niveau, modeles, plus) {
+    const d = (plus.d || []).map((g) => ({ g, n: 2 })), x = (plus.x || []).map((g) => ({ g, n: 3 }));
+    const facile = { g: modeles[0], n: 0 }, moyen = { g: modeles[1], n: 1 }, avance = { g: modeles[2], n: 2 };
+    if (niveau === 'flash') return [melanger([facile, moyen, ...d])[0]];
+    if (niveau === 'mix') {
+      const suite = [...melanger(d), ...melanger(x)];
+      return [facile, moyen, avance, ...suite.slice(0, d.length > 1 ? 2 : 1), ...melanger(x).slice(0, d.length > 1 ? 1 : 2)];
+    }
+    let reserve;
+    if (String(niveau) === '0') reserve = [facile, moyen];
+    else if (String(niveau) === '2') reserve = d.length > 1 ? d : [...d, avance];
+    else reserve = x.length ? x : [avance];
+    reserve = melanger(reserve);
+    const combien = Math.min(6, Math.max(4, reserve.length * 2));
+    const choix = Array.from({ length: combien }, (_, i) => reserve[i % reserve.length]);
+    return String(niveau) === '0' ? choix.sort((a, b) => a.n - b.n) : choix;
+  }
   function exercices(niveau, idChapitre = chapitre, cible = sortie) {
     const modeles = LISTE_EXOS.maths[idChapitre] || LISTE_EXOS.pc[idChapitre];
     if (!modeles) return;
+    const plus = (window.EXERCICES_PLUS || {})[idChapitre] || (window.EXERCICES_PC_PLUS || {})[idChapitre] || {};
+    marquerNiveau(niveau);
     cible.textContent = '';
-    if (niveau === 'flash') {
-      const idx = Math.floor(Math.random() * modeles.length);
-      cible.append(carte(1, modeles[idx](), 'question flash (5 min)'));
-      const bFlash = document.createElement('button');
-      bFlash.type = 'button';
-      bFlash.className = 'discret flash-relance';
-      bFlash.textContent = '⚡ Autre question flash';
-      bFlash.onclick = () => afficher('flash');
-      cible.append(bFlash);
-    } else {
-      const choix = niveau === 'mix' ? [0, 1, 2] : [Number(niveau), Number(niveau), Number(niveau)];
-      choix.forEach((n, i) => cible.append(carte(i + 1, modeles[n](), NIVEAUX[n])));
-    }
+    const vus = lireVus();
+    choisirModeles(niveau, modeles, plus).forEach((c, i) => {
+      cible.append(carte(i + 1, nouvelExercice(c.g, vus), niveau === 'flash' ? 'question flash (5 min)' : NIVEAUX[c.n]));
+    });
+    ecrire('maths-exos-vus', JSON.stringify(vus.slice(-800)));
+    const relance = document.createElement('button');
+    relance.type = 'button';
+    relance.className = 'discret flash-relance';
+    relance.textContent = niveau === 'flash' ? '⚡ Autre question flash' : '🔄 D\'autres exercices (même niveau)';
+    relance.onclick = () => { afficher(niveau); panneau.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    cible.append(relance);
     typographier(cible);
   }
   function carte(numero, e, etiquette) {
@@ -1066,7 +1105,7 @@ window.MathJax = {
     }
     return [{ type: 'text', text: '<cours>\n' + await blob.text() + '\n</cours>' }];
   }
-  function consigne(type, niveauExo, mat) {
+  function consigne(type, niveauExo, mat, dejaFaits) {
     const estPC = mat === 'pc';
     const prof = estPC
       ? 'Tu es un professeur de physique-chimie patient et encourageant. Ton élève est en première générale en France (spécialité physique-chimie) et elle est en difficulté.'
@@ -1097,11 +1136,16 @@ window.MathJax = {
       const consigneNiveau = niveauExo === 'flash'
         ? 'Prépare 1 seul exercice court (question flash faisable en 5 minutes) portant uniquement sur ce cours.'
         : niveauExo === '0'
-        ? 'Prépare 3 exercices faciles et très guidés portant uniquement sur ce cours, pour prendre confiance étape par étape.'
+        ? 'Prépare 6 exercices faciles et très guidés portant uniquement sur ce cours, pour prendre confiance étape par étape.'
         : niveauExo === '2'
-        ? 'Prépare 3 exercices un peu plus exigeants (type fin de contrôle / approfondissement) portant uniquement sur ce cours.'
-        : 'Prépare 3 exercices portant uniquement sur ce cours, de difficulté progressive : une application directe très guidée, un exercice de type contrôle, puis un exercice un peu plus exigeant.';
-      return debut + enteteSujet + consigneNiveau + ' Vérifie soigneusement chaque calcul (et les unités en physique-chimie) : les corrections doivent être justes.\n' +
+        ? 'Prépare 6 exercices DIFFICILES portant uniquement sur ce cours : niveau des dernières questions d\'un contrôle exigeant. Chaque exercice a plusieurs questions qui s\'enchaînent, demande de choisir soi-même la méthode et de justifier. Aucune application directe d\'une formule et aucune question intermédiaire qui donne la démarche.'
+        : niveauExo === '3'
+        ? 'Prépare 5 problèmes TRÈS DIFFICILES portant uniquement sur ce cours, au niveau le plus exigeant d\'un très bon élève de première : problèmes longs et ouverts, qui combinent plusieurs notions du cours, avec un paramètre, une démonstration, une modélisation d\'une situation concrète ou une prise d\'initiative. Aucune application directe. Ils restent entièrement dans le programme de première.'
+        : 'Prépare 6 exercices portant uniquement sur ce cours, de difficulté progressive : deux applications directes, deux exercices de type contrôle, un exercice difficile puis un problème très difficile.';
+      const different = dejaFaits && dejaFaits.length
+        ? '\nElle a déjà fait les exercices ci-dessous : propose des exercices vraiment différents (autres situations, autres types de questions, autres valeurs), pas de simples changements de nombres.\n<deja_faits>\n' + dejaFaits.join('\n') + '\n</deja_faits>\n'
+        : '';
+      return debut + enteteSujet + consigneNiveau + different + ' Vérifie soigneusement chaque calcul (et les unités en physique-chimie) : les corrections doivent être justes.\n' +
         'Réponds exactement avec cette structure après la ligne SUJET, sans rien avant ni après, répétée pour chaque exercice :\n' +
         '=== EXERCICE ===\nTITRE: un titre court\n(l\'énoncé, avec des questions numérotées 1. 2. 3. si besoin)\n' +
         '--- INDICE ---\n(un coup de pouce pour démarrer, sans donner la réponse)\n' +
@@ -1516,6 +1560,16 @@ window.MathJax = {
     const cacheExist = await lireCache(mat);
     if (monJeton !== jetonIA) return;
     let sujetCourant = (cacheExist && cacheExist.empreinte === emp && cacheExist.sujet) || '';
+    const nbExos = niveauExo === '3' ? 5 : 6;
+    let dejaFaits = [];
+    if (type === 'exo') {
+      marquerNiveau(niveauExo || 'mix');
+      /* énoncés des dernières séries sur ces mêmes feuilles, pour en demander de différents */
+      const anciens = (await lireHistorique()).filter((h) => h.type === 'exo' && h.empreinte === emp && h.texte)
+        .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 3);
+      if (monJeton !== jetonIA) return;
+      dejaFaits = anciens.flatMap((h) => decouper(h.texte)).map((e) => '- ' + e.titre + ' : ' + e.enonce.replace(/\s+/g, ' ').slice(0, 250)).slice(0, 18);
+    }
 
     panneau.className = 'panneau ' + type;
     $('outils-exo').hidden = true; $('btn-pdf').hidden = true; $('stop-ia').hidden = false;
@@ -1543,7 +1597,7 @@ window.MathJax = {
           texte += ev.delta.text;
           const { sujet } = extraireSujet(texte);
           if (sujet) { sujetCourant = sujet; majTitre(); }
-          if (type === 'exo') etat.textContent = niveauExo === 'flash' ? 'L\'IA écrit ta question flash…' : 'L\'IA écrit l\'exercice ' + Math.max(1, (texte.match(/^\s*={3,}\s*EXERCICE/gmi) || []).length) + ' sur 3…';
+          if (type === 'exo') etat.textContent = niveauExo === 'flash' ? 'L\'IA écrit ta question flash…' : 'L\'IA écrit l\'exercice ' + Math.max(1, (texte.match(/^\s*={3,}\s*EXERCICE/gmi) || []).length) + ' sur ' + nbExos + '…';
           else {
             etat.textContent = type === 'cours' ? 'L\'IA met ton cours au propre…' : 'L\'IA écrit l\'explication…';
             if (Date.now() - dernier > 700) { dernier = Date.now(); montrer(); }
@@ -1561,9 +1615,9 @@ window.MathJax = {
       if (monJeton !== jetonIA) return;
       const client = new Anthropic({ apiKey: cle(), dangerouslyAllowBrowser: true });
       const params = {
-        model: m, max_tokens: 32000,
-        thinking: { type: 'adaptive' }, output_config: { effort: 'medium' },
-        messages: [{ role: 'user', content: [...pieces, { type: 'text', text: consigne(type, niveauExo, mat) }] }]
+        model: m, max_tokens: 64000,
+        thinking: { type: 'adaptive' }, output_config: { effort: niveauExo === '2' || niveauExo === '3' ? 'high' : 'medium' },
+        messages: [{ role: 'user', content: [...pieces, { type: 'text', text: consigne(type, niveauExo, mat, dejaFaits) }] }]
       };
       let message;
       if (m === 'claude-haiku-5-5') message = await ecouter(client.messages.stream(params));
@@ -1734,7 +1788,7 @@ window.MathJax = {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'plein' + (monGenre === 'cours' ? ' cours' : monGenre === 'exo' ? ' vert' : '');
-      btn.textContent = monGenre === 'cours' ? '✨ Générer mon cours au propre (IA)' : monGenre === 'simple' ? '✨ Expliquer mon cours (IA)' : '✨ Générer 3 exercices sur mon cours (IA)';
+      btn.textContent = monGenre === 'cours' ? '✨ Générer mon cours au propre (IA)' : monGenre === 'simple' ? '✨ Expliquer mon cours (IA)' : '✨ Générer 6 exercices sur mon cours (IA)';
       btn.onclick = () => lancerIA(monGenre);
       const btnGratuit = document.createElement('button');
       btnGratuit.type = 'button';
@@ -1865,7 +1919,7 @@ window.MathJax = {
   document.querySelectorAll('.bulle').forEach((b) => {
     b.onclick = () => { genre = b.dataset.genre; ecrire('maths-genre', genre); afficher(null, true); panneau.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   });
-  document.querySelectorAll('#outils-exo button').forEach((b) => { b.onclick = () => afficher(b.dataset.niveau); });
+  document.querySelectorAll('#outils-exo button').forEach((b) => { b.onclick = () => afficher(b.dataset.niveau === 'encore' ? niveauCourant : b.dataset.niveau); });
   window.addEventListener('maths-pretes', () => typographier(sortie));
   (async () => {
     const cleDepuisLien = lireCleDepuisURL();

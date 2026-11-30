@@ -1,15 +1,17 @@
 /* Service Worker de l'application « Mes cours de 1re » :
    - Pré-cache les fichiers du site pour fonctionner hors-ligne sur téléphone.
    - Stratégie Network-first sur nos fichiers afin de récupérer immédiatement les mises à jour. */
-const CACHE_NAME = 'cours-1re-v13';
+const CACHE_NAME = 'cours-1re-v14';
 const CORE_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './cours.js',
   './exercices.js',
+  './exercices-plus.js',
   './physique-cours.js',
   './physique-exercices.js',
+  './physique-exercices-plus.js',
   './reconnaitre.js',
   './manifest.webmanifest',
   './icon-192.png',
